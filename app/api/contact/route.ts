@@ -1,6 +1,6 @@
 export const runtime='nodejs';
 
-const contactRecipient=()=>process.env.CONTACT_TO_EMAIL||'ray@sparrowdigitalmarketing.com';
+const contactRecipient=()=>process.env.CONTACT_TO_EMAIL?.trim()||'';
 const failure=()=>'Your message could not be sent. Please call 585-396-3267 or email info@veneziasurvey.com.';
 const RATE_LIMIT=5,RATE_WINDOW_MS=10*60*1000;
 const hits=new Map<string,number[]>();

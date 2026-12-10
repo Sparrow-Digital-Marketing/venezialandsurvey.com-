@@ -27,12 +27,12 @@ test('unconfigured delivery reports failure instead of success',async()=>{
  delete process.env.RESEND_API_KEY;delete process.env.CONTACT_FROM_EMAIL;
  const r=await POST(request(valid));assert.equal(r.status,502);const e=(await r.json()).error;assert.match(e,/585-396-3267/);assert.match(e,/info@veneziasurvey.com/);assert.doesNotMatch(e,/sparrowdigital/);
 });
-test('configured delivery uses Ray and visitor reply-to without accepting a client recipient',async()=>{
- process.env.RESEND_API_KEY='example-test-key';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';delete process.env.CONTACT_TO_EMAIL;
+test('configured delivery uses the configured recipient and visitor reply-to without accepting a client-supplied recipient',async()=>{
+ process.env.RESEND_API_KEY='example-test-key';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='office@example.com';
  let captured;
  globalThis.fetch=async(url,options)=>{assert.equal(url,'https://api.resend.com/emails');captured=JSON.parse(options.body);return Response.json({id:'example-message-id'})};
  const r=await POST(request({...valid,to:'unapproved@example.com'}));
- assert.equal(r.status,200);assert.deepEqual(captured.to,['ray@sparrowdigitalmarketing.com']);assert.equal(captured.reply_to,valid.email);assert.match(captured.text,/Test Visitor/);assert.match(captured.text,/585-555-0100/);
+ assert.equal(r.status,200);assert.deepEqual(captured.to,['office@example.com']);assert.equal(captured.reply_to,valid.email);assert.match(captured.text,/Test Visitor/);assert.match(captured.text,/585-555-0100/);
 });
 test('provider rejection preserves failure and does not expose provider details',async()=>{
  process.env.RESEND_API_KEY='example-test-key';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';
@@ -66,4 +66,9 @@ test('honeypot is offscreen, aria-hidden and out of tab order, not display:none'
  const box=html.match(/<div id=\\"wpforms-2500-field_4-container\\"[^>]*>/)[0];
  assert.match(box,/aria-hidden=\\"true\\"/);assert.match(box,/left:-9999px/);assert.doesNotMatch(box,/display:none|hidden=\\"\\"/);
  assert.match(html,/name=\\"website\\" autocomplete=\\"off\\" tabindex=\\"-1\\"/);
+});
+test('missing recipient fails closed with no fallback address',async()=>{
+ process.env.RESEND_API_KEY='example-test-key';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';delete process.env.CONTACT_TO_EMAIL;
+ globalThis.fetch=()=>{throw Error('Unexpected outbound request')};
+ const r=await POST(request(valid));assert.equal(r.status,502);assert.match((await r.json()).error,/585-396-3267/);
 });
