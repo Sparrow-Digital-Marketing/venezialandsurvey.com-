@@ -35,7 +35,7 @@ The contact form keeps its original visual layout. Submitting it opens an email 
 
 The original contact page references an old logo that currently returns HTTP 404; the same reference is retained rather than inventing an asset. Original copy, including legacy dates and placeholder numbers on service pages, is preserved for fidelity.
 
-This local draft blocks indexing through `app/robots.ts` and root metadata. Remove those protections, set the final domain and canonical URLs, and add a sitemap only when production launch is approved. This work does not change the live WordPress site.
+The site is live at https://www.venezialandsurvey.com (launched 2026-12-10). `app/robots.ts` allows crawling and points to `app/sitemap.ts`, which lists every page route; root metadata no longer sets noindex.
 
 ## Review
 
