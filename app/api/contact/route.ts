@@ -1,7 +1,17 @@
 export const runtime='nodejs';
 
 const contactRecipient=()=>process.env.CONTACT_TO_EMAIL||'ray@sparrowdigitalmarketing.com';
-const failure=()=>`Your message could not be sent. Please try again later or email ${contactRecipient()}.`;
+const failure=()=>'Your message could not be sent. Please call 585-396-3267 or email info@veneziasurvey.com.';
+const RATE_LIMIT=5,RATE_WINDOW_MS=10*60*1000;
+const hits=new Map<string,number[]>();
+const clientIp=(request:Request)=>request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||request.headers.get('x-real-ip')?.trim()||'unknown';
+function rateLimited(ip:string,now=Date.now()){
+ const recent=(hits.get(ip)||[]).filter(t=>now-t<RATE_WINDOW_MS);
+ if(recent.length>=RATE_LIMIT){hits.set(ip,recent);return true}
+ recent.push(now);hits.set(ip,recent);
+ if(hits.size>5000)for(const [k,v] of hits)if(!v.some(t=>now-t<RATE_WINDOW_MS))hits.delete(k);
+ return false;
+}
 const emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 export async function POST(request:Request){
@@ -12,6 +22,7 @@ export async function POST(request:Request){
    if(new URL(origin).host!==host)throw Error('Origin mismatch');
   }catch{return Response.json({error:'Invalid request origin.'},{status:403})}
  }
+ if(rateLimited(clientIp(request)))return Response.json({error:'Too many submissions. Please wait a few minutes, or call 585-396-3267.'},{status:429,headers:{'Retry-After':'600'}});
  let raw:string;
  try{raw=await request.text()}catch{return Response.json({error:'Invalid form submission.'},{status:400})}
  if(new TextEncoder().encode(raw).length>12000)return Response.json({error:'Please shorten your message.'},{status:413});
@@ -29,7 +40,7 @@ export async function POST(request:Request){
  const key=process.env.RESEND_API_KEY;
  const from=process.env.CONTACT_FROM_EMAIL;
  const recipient=contactRecipient();
- if(!key||!from)return Response.json({error:failure()},{status:503});
+ if(!key||!from||!emailPattern.test(recipient))return Response.json({error:failure()},{status:502});
  try{
   const response=await fetch('https://api.resend.com/emails',{
    method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},

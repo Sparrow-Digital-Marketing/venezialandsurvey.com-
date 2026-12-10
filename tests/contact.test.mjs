@@ -11,11 +11,12 @@ afterEach(()=>{
  }
 });
 const valid={firstName:'Test',lastName:'Visitor',email:'visitor@example.com',phone:'585-555-0100',message:'Example form test message.',website:''};
-const request=data=>new Request('https://venezialandsurvey.vercel.app/api/contact',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://venezialandsurvey.vercel.app'},body:JSON.stringify(data)});
+let ipCounter=0;
+const request=(data,ip=`203.0.113.${++ipCounter}`)=>new Request('https://venezialandsurvey.vercel.app/api/contact',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://venezialandsurvey.vercel.app','X-Forwarded-For':ip},body:JSON.stringify(data)});
 
 test('invalid submissions never call an email provider',async()=>{
  globalThis.fetch=()=>{throw Error('Unexpected outbound request')};
- for(const data of [{...valid,email:'invalid'},{...valid,message:''},{...valid,firstName:''}])assert.equal((await POST(request(data))).status,400);
+ for(const data of [{...valid,email:'invalid'},{...valid,message:''},{...valid,firstName:''},{...valid,firstName:'x'.repeat(101)},{...valid,phone:'1'.repeat(61)}])assert.equal((await POST(request(data))).status,400);
  assert.equal((await POST(request({...valid,message:'x'.repeat(13000)}))).status,413);
 });
 test('spam trap submissions do not send email',async()=>{
@@ -24,7 +25,7 @@ test('spam trap submissions do not send email',async()=>{
 });
 test('unconfigured delivery reports failure instead of success',async()=>{
  delete process.env.RESEND_API_KEY;delete process.env.CONTACT_FROM_EMAIL;
- const r=await POST(request(valid));assert.equal(r.status,503);assert.match((await r.json()).error,/ray@sparrowdigitalmarketing.com/);
+ const r=await POST(request(valid));assert.equal(r.status,502);const e=(await r.json()).error;assert.match(e,/585-396-3267/);assert.match(e,/info@veneziasurvey.com/);assert.doesNotMatch(e,/sparrowdigital/);
 });
 test('configured delivery uses Ray and visitor reply-to without accepting a client recipient',async()=>{
  process.env.RESEND_API_KEY='example-test-key';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';delete process.env.CONTACT_TO_EMAIL;
@@ -44,6 +45,25 @@ test('cross-site submissions are rejected',async()=>{
 });
 test('same-site submissions work behind the hosting proxy',async()=>{
  delete process.env.RESEND_API_KEY;
- const r=new Request('http://0.0.0.0:3092/api/contact',{method:'POST',headers:{Host:'localhost:3092',Origin:'http://localhost:3092','Content-Type':'application/json'},body:JSON.stringify(valid)});
- assert.equal((await POST(r)).status,503);
+ const r=new Request('http://0.0.0.0:3092/api/contact',{method:'POST',headers:{Host:'localhost:3092',Origin:'http://localhost:3092','Content-Type':'application/json','X-Forwarded-For':'198.51.100.200'},body:JSON.stringify(valid)});
+ assert.equal((await POST(r)).status,502);
+});
+test('invalid configured recipient fails closed',async()=>{
+ process.env.RESEND_API_KEY='example-test-key';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='not-an-address';
+ globalThis.fetch=()=>{throw Error('Unexpected outbound request')};
+ assert.equal((await POST(request(valid))).status,502);
+});
+test('sixth submission from one IP within ten minutes is rate limited',async()=>{
+ globalThis.fetch=()=>{throw Error('Unexpected outbound request')};
+ const ip='192.0.2.77';
+ for(let i=0;i<5;i++)assert.equal((await POST(request({...valid,website:'spam'},ip))).status,200);
+ const r=await POST(request(valid,ip));assert.equal(r.status,429);assert.equal(r.headers.get('Retry-After'),'600');
+ assert.equal((await POST(request({...valid,website:'spam'},'192.0.2.78'))).status,200);
+});
+test('honeypot is offscreen, aria-hidden and out of tab order, not display:none',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const html=JSON.stringify(JSON.parse(await readFile(new URL('../source/replica/contact.json',import.meta.url),'utf8')));
+ const box=html.match(/<div id=\\"wpforms-2500-field_4-container\\"[^>]*>/)[0];
+ assert.match(box,/aria-hidden=\\"true\\"/);assert.match(box,/left:-9999px/);assert.doesNotMatch(box,/display:none|hidden=\\"\\"/);
+ assert.match(html,/name=\\"website\\" autocomplete=\\"off\\" tabindex=\\"-1\\"/);
 });
