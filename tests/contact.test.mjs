@@ -110,3 +110,16 @@ test('successful send logs nothing',async()=>{
  const lines=await captureErrors(async()=>assert.equal((await POST(request(valid))).status,200));
  assert.equal(lines.length,0);
 });
+test('visitor values echoed by the provider are masked as [input]',async()=>{
+ process.env.RESEND_API_KEY='re_example_secret_value';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='office@example.com';
+ globalThis.fetch=async()=>Response.json({name:'validation_error',message:`Bad body: ${valid.firstName} ${valid.lastName} ${valid.company} ${valid.phone} ${valid.message}`},{status:422});
+ const lines=await captureErrors(async()=>assert.equal((await POST(request(valid))).status,502));
+ for(const v of [valid.firstName,valid.lastName,valid.company,valid.phone,valid.message])assert.ok(!lines[0].includes(v),v);
+ assert.match(JSON.parse(lines[0]).resend_message,/\[input\]/);
+});
+test('request errors log the underlying cause code',async()=>{
+ process.env.RESEND_API_KEY='re_example_secret_value';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='office@example.com';
+ globalThis.fetch=async()=>{throw new TypeError('fetch failed',{cause:Object.assign(new Error('getaddrinfo'),{code:'ENOTFOUND'})})};
+ const lines=await captureErrors(async()=>assert.equal((await POST(request(valid))).status,502));
+ const log=JSON.parse(lines[0]);assert.equal(log.stage,'request');assert.equal(log.cause_code,'ENOTFOUND');
+});
