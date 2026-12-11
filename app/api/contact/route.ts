@@ -15,7 +15,7 @@ function rateLimited(ip:string,now=Date.now()){
 const emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 // One structured line per failed send. Logs only which env names are set (never values) and Resend's error;
 // email addresses inside provider text are redacted, and no visitor input is ever logged.
-const clean=(v:unknown)=>typeof v==='string'?v.replace(/[^\s@<>"']+@[^\s@<>"']+/g,'[email]').slice(0,200):undefined;
+const clean=(v:unknown)=>typeof v==='string'?v.replace(/[^\s@<>"']+@[^\s@<>"']+/g,'[email]').replace(/\bre_[A-Za-z0-9_-]{6,}/g,'[key]').replace(/[A-Za-z0-9_-]{32,}/g,'[token]').slice(0,200):undefined;
 function logFailure(stage:string,extra:Record<string,unknown>){
  console.error(JSON.stringify({event:'contact_send_failed',stage,env:{RESEND_API_KEY:!!process.env.RESEND_API_KEY,CONTACT_FROM_EMAIL:!!process.env.CONTACT_FROM_EMAIL,CONTACT_TO_EMAIL:!!process.env.CONTACT_TO_EMAIL},...extra}));
 }

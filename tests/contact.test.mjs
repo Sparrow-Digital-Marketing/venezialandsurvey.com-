@@ -92,10 +92,10 @@ test('config failure logs one line with env presence only',async()=>{
 });
 test('Resend refusal logs status and error name, redacts addresses, never logs the key or visitor input',async()=>{
  process.env.RESEND_API_KEY='re_example_secret_value';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='office@example.com';
- globalThis.fetch=async()=>Response.json({statusCode:403,name:'validation_error',message:'You can only send testing emails to your own email address (owner@example.com).'},{status:403});
+ globalThis.fetch=async()=>Response.json({statusCode:403,name:'validation_error',message:'You can only send testing emails to your own email address (owner@example.com). API key re_example_secret_value is invalid; token abcdefghijklmnopqrstuvwxyz0123456789 rejected.'},{status:403});
  const lines=await captureErrors(async()=>assert.equal((await POST(request(valid))).status,502));
  assert.equal(lines.length,1);const log=JSON.parse(lines[0]);
- assert.equal(log.stage,'resend');assert.equal(log.resend_status,403);assert.equal(log.resend_error,'validation_error');assert.match(log.resend_message,/\[email\]/);
+ assert.equal(log.stage,'resend');assert.equal(log.resend_status,403);assert.equal(log.resend_error,'validation_error');assert.match(log.resend_message,/\[email\]/);assert.match(log.resend_message,/\[key\]/);assert.ok(!lines[0].includes('abcdefghijklmnopqrstuvwxyz0123456789'));
  for(const secret of ['re_example_secret_value','owner@example.com','office@example.com','forms@example.com',valid.email,valid.message])assert.ok(!lines[0].includes(secret),secret);
 });
 test('network error to Resend logs the error name only',async()=>{
