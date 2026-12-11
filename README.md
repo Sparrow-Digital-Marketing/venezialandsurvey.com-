@@ -31,7 +31,7 @@ The original WordPress, Revolution Slider, analytics, and contact-form scripts a
 
 ## Contact behavior and launch status
 
-The contact form matches the original visible fields and posts to `/api/contact`. Configure server-only `RESEND_API_KEY`, `CONTACT_FROM_EMAIL` (on a verified Resend domain), and `CONTACT_TO_EMAIL` in Vercel. The temporary recipient defaults to ray@sparrowdigitalmarketing.com; update it at launch. Validation and provider failures preserve the visitor's message and never report success. The hidden spam trap is excluded from the visible form. Delivery remains unavailable until valid provider settings are configured; no real test email has been sent.
+The contact form matches the original visible fields and posts to `/api/contact`. Configure server-only `RESEND_API_KEY`, `CONTACT_FROM_EMAIL` (on a verified Resend domain), and `CONTACT_TO_EMAIL` in Vercel. `CONTACT_TO_EMAIL` is required and has no default; if it is missing or invalid the form fails closed with HTTP 502. Validation and provider failures preserve the visitor's message and never report success; missing settings or a provider failure return HTTP 502 with a call/email fallback line. The spam trap is an offscreen, aria-hidden, keyboard-excluded field; a filled trap returns apparent success without sending. Each IP may submit 5 times per 10 minutes (per server instance), then receives HTTP 429. Delivery remains unavailable until valid provider settings are configured; no real test email has been sent.
 
 The original contact page references an old logo that currently returns HTTP 404; the same reference is retained rather than inventing an asset. Original copy, including legacy dates and placeholder numbers on service pages, is preserved for fidelity.
 

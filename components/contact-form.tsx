@@ -1,6 +1,5 @@
 'use client';
 import {useEffect} from 'react';
-import './contact-form.css';
 
 export function ContactForm(){
  useEffect(()=>{
