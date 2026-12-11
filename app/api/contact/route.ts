@@ -15,7 +15,7 @@ function rateLimited(ip:string,now=Date.now()){
 const emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 // One structured line per failed send. Logs only which env names are set (never values) and Resend's error;
 // email addresses inside provider text are redacted, and no visitor input is ever logged.
-const clean=(v:unknown)=>typeof v==='string'?v.replace(/[^\s@<>"']+@[^\s@<>"']+/g,'[email]').replace(/\bre_[A-Za-z0-9_-]{6,}/g,'[key]').replace(/[A-Za-z0-9_-]{32,}/g,'[token]').slice(0,200):undefined;
+const clean=(v:unknown,inputs:string[]=[])=>typeof v==='string'?inputs.filter(x=>x.length>=2).sort((a,b)=>b.length-a.length).reduce((t,x)=>t.split(x).join('[input]'),v).replace(/[^\s@<>"']+@[^\s@<>"']+/g,'[email]').replace(/\bre_[A-Za-z0-9_-]{6,}/g,'[key]').replace(/[A-Za-z0-9_-]{32,}/g,'[token]').slice(0,200):undefined;
 function logFailure(stage:string,extra:Record<string,unknown>){
  console.error(JSON.stringify({event:'contact_send_failed',stage,env:{RESEND_API_KEY:!!process.env.RESEND_API_KEY,CONTACT_FROM_EMAIL:!!process.env.CONTACT_FROM_EMAIL,CONTACT_TO_EMAIL:!!process.env.CONTACT_TO_EMAIL},...extra}));
 }
@@ -59,14 +59,16 @@ export async function POST(request:Request){
   });
   if(!response.ok){
    const body=await response.json().catch(()=>({}));
-   logFailure('resend',{resend_status:response.status,resend_error:clean(body?.name),resend_message:clean(body?.message)});
+   const inputs=[company,first,last,phone,message];
+   logFailure('resend',{resend_status:response.status,resend_error:clean(body?.name,inputs),resend_message:clean(body?.message,inputs)});
    return Response.json({error:failure()},{status:502});
   }
   const result=await response.json();
   if(typeof result.id!=='string'){logFailure('resend_no_id',{resend_status:response.status});return Response.json({error:failure()},{status:502})}
   return Response.json({ok:true});
  }catch(error){
-  logFailure('request',{error:clean(error instanceof Error?error.name:'unknown')});
+  const cause=error instanceof Error?(error.cause as {code?:unknown}|undefined)?.code:undefined;
+  logFailure('request',{error:clean(error instanceof Error?error.name:'unknown'),cause_code:typeof cause==='string'&&/^[A-Z0-9_]{1,40}$/.test(cause)?cause:undefined});
   return Response.json({error:failure()},{status:502});
  }
 }
