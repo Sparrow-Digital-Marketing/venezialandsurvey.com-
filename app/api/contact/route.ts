@@ -13,6 +13,12 @@ function rateLimited(ip:string,now=Date.now()){
  return false;
 }
 const emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+// One structured line per failed send. Logs only which env names are set (never values) and Resend's error;
+// email addresses inside provider text are redacted, and no visitor input is ever logged.
+const clean=(v:unknown)=>typeof v==='string'?v.replace(/[^\s@<>"']+@[^\s@<>"']+/g,'[email]').replace(/\bre_[A-Za-z0-9_-]{6,}/g,'[key]').replace(/[A-Za-z0-9_-]{32,}/g,'[token]').slice(0,200):undefined;
+function logFailure(stage:string,extra:Record<string,unknown>){
+ console.error(JSON.stringify({event:'contact_send_failed',stage,env:{RESEND_API_KEY:!!process.env.RESEND_API_KEY,CONTACT_FROM_EMAIL:!!process.env.CONTACT_FROM_EMAIL,CONTACT_TO_EMAIL:!!process.env.CONTACT_TO_EMAIL},...extra}));
+}
 
 export async function POST(request:Request){
  const origin=request.headers.get('origin');
@@ -40,7 +46,10 @@ export async function POST(request:Request){
  const key=process.env.RESEND_API_KEY;
  const from=process.env.CONTACT_FROM_EMAIL;
  const recipient=contactRecipient();
- if(!key||!from||!emailPattern.test(recipient))return Response.json({error:failure()},{status:502});
+ if(!key||!from||!emailPattern.test(recipient)){
+  logFailure('config',{recipient_valid:emailPattern.test(recipient)});
+  return Response.json({error:failure()},{status:502});
+ }
  try{
   const response=await fetch('https://api.resend.com/emails',{
    method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
@@ -48,9 +57,16 @@ export async function POST(request:Request){
     text:`Company: ${company||'Not provided'}\nName: ${first} ${last}\nEmail: ${email}\nPhone: ${phone||'Not provided'}\n\n${message}`}),
    signal:AbortSignal.timeout(15000)
   });
-  if(!response.ok)return Response.json({error:failure()},{status:502});
+  if(!response.ok){
+   const body=await response.json().catch(()=>({}));
+   logFailure('resend',{resend_status:response.status,resend_error:clean(body?.name),resend_message:clean(body?.message)});
+   return Response.json({error:failure()},{status:502});
+  }
   const result=await response.json();
-  if(typeof result.id!=='string')return Response.json({error:failure()},{status:502});
+  if(typeof result.id!=='string'){logFailure('resend_no_id',{resend_status:response.status});return Response.json({error:failure()},{status:502})}
   return Response.json({ok:true});
- }catch{return Response.json({error:failure()},{status:502})}
+ }catch(error){
+  logFailure('request',{error:clean(error instanceof Error?error.name:'unknown')});
+  return Response.json({error:failure()},{status:502});
+ }
 }

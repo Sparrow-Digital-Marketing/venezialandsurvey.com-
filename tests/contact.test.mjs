@@ -80,3 +80,33 @@ test('company name is optional and shown as not provided',async()=>{
  const r=await POST(request(noCompany));
  assert.equal(r.status,200);assert.match(captured.text,/Company: Not provided/);
 });
+const captureErrors=async fn=>{const lines=[];const orig=console.error;console.error=(...a)=>lines.push(a.join(' '));try{await fn()}finally{console.error=orig}return lines};
+test('config failure logs one line with env presence only',async()=>{
+ delete process.env.RESEND_API_KEY;process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='office@example.com';
+ globalThis.fetch=()=>{throw Error('Unexpected outbound request')};
+ const lines=await captureErrors(async()=>assert.equal((await POST(request(valid))).status,502));
+ assert.equal(lines.length,1);const log=JSON.parse(lines[0]);
+ assert.equal(log.event,'contact_send_failed');assert.equal(log.stage,'config');
+ assert.deepEqual(log.env,{RESEND_API_KEY:false,CONTACT_FROM_EMAIL:true,CONTACT_TO_EMAIL:true});assert.equal(log.recipient_valid,true);
+ for(const secret of ['forms@example.com','office@example.com',valid.email,valid.firstName,valid.message,valid.company])assert.ok(!lines[0].includes(secret),secret);
+});
+test('Resend refusal logs status and error name, redacts addresses, never logs the key or visitor input',async()=>{
+ process.env.RESEND_API_KEY='re_example_secret_value';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='office@example.com';
+ globalThis.fetch=async()=>Response.json({statusCode:403,name:'validation_error',message:'You can only send testing emails to your own email address (owner@example.com). API key re_example_secret_value is invalid; token abcdefghijklmnopqrstuvwxyz0123456789 rejected.'},{status:403});
+ const lines=await captureErrors(async()=>assert.equal((await POST(request(valid))).status,502));
+ assert.equal(lines.length,1);const log=JSON.parse(lines[0]);
+ assert.equal(log.stage,'resend');assert.equal(log.resend_status,403);assert.equal(log.resend_error,'validation_error');assert.match(log.resend_message,/\[email\]/);assert.match(log.resend_message,/\[key\]/);assert.ok(!lines[0].includes('abcdefghijklmnopqrstuvwxyz0123456789'));
+ for(const secret of ['re_example_secret_value','owner@example.com','office@example.com','forms@example.com',valid.email,valid.message])assert.ok(!lines[0].includes(secret),secret);
+});
+test('network error to Resend logs the error name only',async()=>{
+ process.env.RESEND_API_KEY='re_example_secret_value';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='office@example.com';
+ globalThis.fetch=async()=>{throw new TypeError('fetch failed')};
+ const lines=await captureErrors(async()=>assert.equal((await POST(request(valid))).status,502));
+ const log=JSON.parse(lines[0]);assert.equal(log.stage,'request');assert.equal(log.error,'TypeError');
+});
+test('successful send logs nothing',async()=>{
+ process.env.RESEND_API_KEY='re_example_secret_value';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='office@example.com';
+ globalThis.fetch=async()=>Response.json({id:'example-message-id'});
+ const lines=await captureErrors(async()=>assert.equal((await POST(request(valid))).status,200));
+ assert.equal(lines.length,0);
+});
