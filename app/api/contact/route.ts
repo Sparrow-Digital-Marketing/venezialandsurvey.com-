@@ -33,8 +33,8 @@ export async function POST(request:Request){
  }catch{return Response.json({error:'Invalid form submission.'},{status:400})}
  const field=(name:string)=>typeof data[name]==='string'?(data[name] as string).trim():'';
  if(field('website'))return Response.json({ok:true});
- const first=field('firstName'),last=field('lastName'),email=field('email'),phone=field('phone'),message=field('message');
- if(!first||!last||!emailPattern.test(email)||!message||first.length>100||last.length>100||email.length>254||phone.length>60||message.length>8000){
+ const company=field('company'),first=field('firstName'),last=field('lastName'),email=field('email'),phone=field('phone'),message=field('message');
+ if(!first||!last||!emailPattern.test(email)||!message||company.length>200||first.length>100||last.length>100||email.length>254||phone.length>60||message.length>8000){
   return Response.json({error:'Please enter your first and last name, a valid email address, and your message.'},{status:400});
  }
  const key=process.env.RESEND_API_KEY;
@@ -45,7 +45,7 @@ export async function POST(request:Request){
   const response=await fetch('https://api.resend.com/emails',{
    method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
    body:JSON.stringify({from,to:[recipient],reply_to:email,subject:'Venezia website inquiry',
-    text:`Name: ${first} ${last}\nEmail: ${email}\nPhone: ${phone||'Not provided'}\n\n${message}`}),
+    text:`Company: ${company||'Not provided'}\nName: ${first} ${last}\nEmail: ${email}\nPhone: ${phone||'Not provided'}\n\n${message}`}),
    signal:AbortSignal.timeout(15000)
   });
   if(!response.ok)return Response.json({error:failure()},{status:502});

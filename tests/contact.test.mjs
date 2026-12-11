@@ -10,13 +10,13 @@ afterEach(()=>{
   if(originalEnv[key]===undefined)delete process.env[key];else process.env[key]=originalEnv[key];
  }
 });
-const valid={firstName:'Test',lastName:'Visitor',email:'visitor@example.com',phone:'585-555-0100',message:'Example form test message.',website:''};
+const valid={company:'Example Builders LLC',firstName:'Test',lastName:'Visitor',email:'visitor@example.com',phone:'585-555-0100',message:'Example form test message.',website:''};
 let ipCounter=0;
 const request=(data,ip=`203.0.113.${++ipCounter}`)=>new Request('https://venezialandsurvey.vercel.app/api/contact',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://venezialandsurvey.vercel.app','X-Forwarded-For':ip},body:JSON.stringify(data)});
 
 test('invalid submissions never call an email provider',async()=>{
  globalThis.fetch=()=>{throw Error('Unexpected outbound request')};
- for(const data of [{...valid,email:'invalid'},{...valid,message:''},{...valid,firstName:''},{...valid,firstName:'x'.repeat(101)},{...valid,phone:'1'.repeat(61)}])assert.equal((await POST(request(data))).status,400);
+ for(const data of [{...valid,email:'invalid'},{...valid,message:''},{...valid,firstName:''},{...valid,firstName:'x'.repeat(101)},{...valid,phone:'1'.repeat(61)},{...valid,company:'x'.repeat(201)}])assert.equal((await POST(request(data))).status,400);
  assert.equal((await POST(request({...valid,message:'x'.repeat(13000)}))).status,413);
 });
 test('spam trap submissions do not send email',async()=>{
@@ -32,7 +32,7 @@ test('configured delivery uses the configured recipient and visitor reply-to wit
  let captured;
  globalThis.fetch=async(url,options)=>{assert.equal(url,'https://api.resend.com/emails');captured=JSON.parse(options.body);return Response.json({id:'example-message-id'})};
  const r=await POST(request({...valid,to:'unapproved@example.com'}));
- assert.equal(r.status,200);assert.deepEqual(captured.to,['office@example.com']);assert.equal(captured.reply_to,valid.email);assert.match(captured.text,/Test Visitor/);assert.match(captured.text,/585-555-0100/);
+ assert.equal(r.status,200);assert.deepEqual(captured.to,['office@example.com']);assert.equal(captured.reply_to,valid.email);assert.match(captured.text,/Test Visitor/);assert.match(captured.text,/585-555-0100/);assert.match(captured.text,/Company: Example Builders LLC/);
 });
 test('provider rejection preserves failure and does not expose provider details',async()=>{
  process.env.RESEND_API_KEY='example-test-key';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';
@@ -71,4 +71,12 @@ test('missing recipient fails closed with no fallback address',async()=>{
  process.env.RESEND_API_KEY='example-test-key';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';delete process.env.CONTACT_TO_EMAIL;
  globalThis.fetch=()=>{throw Error('Unexpected outbound request')};
  const r=await POST(request(valid));assert.equal(r.status,502);assert.match((await r.json()).error,/585-396-3267/);
+});
+test('company name is optional and shown as not provided',async()=>{
+ process.env.RESEND_API_KEY='example-test-key';process.env.CONTACT_FROM_EMAIL='Website <forms@example.com>';process.env.CONTACT_TO_EMAIL='office@example.com';
+ let captured;
+ globalThis.fetch=async(url,options)=>{captured=JSON.parse(options.body);return Response.json({id:'example-message-id'})};
+ const noCompany={...valid};delete noCompany.company;
+ const r=await POST(request(noCompany));
+ assert.equal(r.status,200);assert.match(captured.text,/Company: Not provided/);
 });
