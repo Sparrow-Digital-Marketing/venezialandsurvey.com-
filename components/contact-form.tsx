@@ -1,6 +1,9 @@
 'use client';
 import {useEffect} from 'react';
 
+const FALLBACK='Your message could not be sent. Please call 585-396-3267 or email info@veneziasurvey.com.';
+class ServerMessage extends Error{}
+
 export function ContactForm(){
  useEffect(()=>{
   const form=document.querySelector<HTMLFormElement>('form[data-replica-contact]');
@@ -18,13 +21,14 @@ export function ContactForm(){
    status.textContent='';
    try{
     const response=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form!))),signal:pending.signal});
-    const result=await response.json();
-    if(!response.ok||result.ok!==true)throw Error(result.error||'Your message could not be sent. Please try again later.');
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||result.ok!==true)throw new ServerMessage(typeof result.error==='string'&&result.error?result.error:FALLBACK);
     status.textContent='Thanks! Your message has been submitted.';
     form!.reset();
    }catch(error){
     if(pending.signal.aborted)return;
-    status.textContent=error instanceof Error?error.message:'Your message could not be sent. Please try again later.';
+    // Only show text the server sent; network errors ("Failed to fetch") and anything else get the call/email fallback.
+    status.textContent=error instanceof ServerMessage?error.message:FALLBACK;
    }finally{
     if(!pending.signal.aborted){busy=false;button!.disabled=false;button!.textContent='Submit';form!.removeAttribute('aria-busy');status.focus()}
    }
