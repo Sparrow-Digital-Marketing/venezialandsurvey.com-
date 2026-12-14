@@ -13,11 +13,30 @@ function rateLimited(ip:string,now=Date.now()){
  return false;
 }
 const emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
-// One structured line per failed send. Logs only which env names are set (never values) and Resend's error;
-// email addresses inside provider text are redacted, and no visitor input is ever logged.
+// One structured line per failed send. Logs only which env names are set (never values), Resend's status code
+// and its fixed error name; provider message text and visitor input are never logged.
 const clean=(v:unknown,inputs:string[]=[])=>typeof v==='string'?inputs.filter(x=>x.length>=2).sort((a,b)=>b.length-a.length).reduce((t,x)=>t.split(x).join('[input]'),v).replace(/[^\s@<>"']+@[^\s@<>"']+/g,'[email]').replace(/\bre_[A-Za-z0-9_-]{6,}/g,'[key]').replace(/[A-Za-z0-9_-]{32,}/g,'[token]').slice(0,200):undefined;
 function logFailure(stage:string,extra:Record<string,unknown>){
  console.error(JSON.stringify({event:'contact_send_failed',stage,env:{RESEND_API_KEY:!!process.env.RESEND_API_KEY,CONTACT_FROM_EMAIL:!!process.env.CONTACT_FROM_EMAIL,CONTACT_TO_EMAIL:!!process.env.CONTACT_TO_EMAIL},...extra}));
+}
+
+// Strict address check for reply_to: dot-atom local part (max 64), DNS-style domain labels and a 2+ letter
+// (or punycode) top-level domain, ASCII only, max 254 characters.
+const strictEmailPattern=/^(?=.{3,254}$)(?=[^@]{1,64}@)[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{1,59})$/;
+const strictEmail=(v:string)=>strictEmailPattern.test(v);
+// Resend error names are fixed codes (e.g. validation_error); anything else is dropped so no visitor text is logged.
+const errorName=(v:unknown)=>typeof v==='string'&&/^[a-z_]{1,40}$/.test(v)?v:undefined;
+function logReplyToDropped(reason:'strict_check'|'resend_422'){
+ console.error(JSON.stringify({event:'contact_reply_to_dropped',reason}));
+}
+function sendNotice(key:string,from:string,recipient:string,replyTo:string|undefined,company:string,first:string,last:string,email:string,phone:string,message:string){
+ const emailLine=replyTo?`Email: ${email}`:`Email: ${email} (not set as reply-to; copy this address into a new email to reply)`;
+ return fetch('https://api.resend.com/emails',{
+  method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
+  body:JSON.stringify({from,to:[recipient],...(replyTo?{reply_to:replyTo}:{}),subject:'Venezia website inquiry',
+   text:`Company: ${company||'Not provided'}\nName: ${first} ${last}\n${emailLine}\nPhone: ${phone||'Not provided'}\n\n${message}`}),
+  signal:AbortSignal.timeout(15000)
+ });
 }
 
 export async function POST(request:Request){
@@ -51,16 +70,19 @@ export async function POST(request:Request){
   return Response.json({error:failure()},{status:502});
  }
  try{
-  const response=await fetch('https://api.resend.com/emails',{
-   method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
-   body:JSON.stringify({from,to:[recipient],reply_to:email,subject:'Venezia website inquiry',
-    text:`Company: ${company||'Not provided'}\nName: ${first} ${last}\nEmail: ${email}\nPhone: ${phone||'Not provided'}\n\n${message}`}),
-   signal:AbortSignal.timeout(15000)
-  });
+  // Resend rejects the whole send (422) when reply_to is not a valid address, which loses the lead.
+  // Only use the visitor email as reply_to when it passes a strict check; if Resend still returns 422,
+  // retry once without reply_to so the office notification always goes out (the email stays in the body).
+  const useReplyTo=strictEmail(email);
+  if(!useReplyTo)logReplyToDropped('strict_check');
+  let response=await sendNotice(key,from,recipient,useReplyTo?email:undefined,company,first,last,email,phone,message);
+  if(response.status===422&&useReplyTo){
+   logReplyToDropped('resend_422');
+   response=await sendNotice(key,from,recipient,undefined,company,first,last,email,phone,message);
+  }
   if(!response.ok){
    const body=await response.json().catch(()=>({}));
-   const inputs=[company,first,last,phone,message];
-   logFailure('resend',{resend_status:response.status,resend_error:clean(body?.name,inputs),resend_message:clean(body?.message,inputs)});
+   logFailure('resend',{resend_status:response.status,resend_error:errorName(body?.name)});
    return Response.json({error:failure()},{status:502});
   }
   const result=await response.json();
